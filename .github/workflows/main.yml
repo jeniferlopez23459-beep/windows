@@ -1,28 +1,45 @@
-name: Windows RDP
+name: Windows RDP (Zero Secrets)
+
 on:
   workflow_dispatch:
+
 jobs:
-  test:
+  rdp:
     runs-on: windows-latest
-    timeout-minutes: 9999
     steps:
-      - name: Tailscale join
-        uses: tailscale/github-action@v3
-        with:
-          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
-          tags: tag:actions
-
       - name: Enable RDP
+        shell: powershell
         run: |
-          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -name "fDenyTSConnections" -Value 0
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -name "fDenyTSConnections" -value 0
           Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
-          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -name "UserAuthentication" -Value 1
 
-      - name: Create admin user
+      - name: Create random admin user
+        shell: powershell
         run: |
-          Set-LocalUser -Name "runneradmin" -Password (ConvertTo-SecureString -AsPlainText "${{ secrets.PASSWORD }}" -Force)
+          Add-Type -AssemblyName System.Web
+          $RandomUser = "rdp_" + -join ((97..122) | Get-Random -Count 6 | % {[char]$_})
+          $RandomPass = [System.Web.Security.Membership]::GeneratePassword(16, 4)
 
-      - name: Show Tailscale IP
+          $SecurePass = ConvertTo-SecureString $RandomPass -AsPlainText -Force
+          New-LocalUser -Name $RandomUser -Password $SecurePass -FullName "RDP Admin" -Description "Temporary RDP Admin"
+          Add-LocalGroupMember -Group "Administrators" -Member $RandomUser
+
+          Write-Host "========================================"
+          Write-Host "RDP Username : $RandomUser"
+          Write-Host "RDP Password : $RandomPass"
+          Write-Host "========================================"
+
+      - name: Download cloudflared & start RDP tunnel
+        shell: powershell
         run: |
-          tailscale ip
+          Invoke-WebRequest -Uri "https://github.com" -OutFile "cloudflared.exe"
+          Start-Process -FilePath ".\cloudflared.exe" -ArgumentList "tunnel --url tcp://localhost:3389" -RedirectStandardError "tunnel.log" -NoNewWindow
+          Start-Sleep -Seconds 10
+          $TunnelUrl = (Select-String -Path "tunnel.log" -Pattern "https://[a-zA-Z0-9-]+\.trycloudflare\.com").Matches.Value
+          $TunnelHost = $TunnelUrl -replace "https://", ""
+          Write-Host "========================================"
+          Write-Host "Tunnel Host  : $TunnelHost"
+          Write-Host "Connect locally with:"
+          Write-Host "cloudflared access tcp --hostname $TunnelHost --url localhost:3389"
+          Write-Host "========================================"
+          Start-Sleep -Seconds 3600
