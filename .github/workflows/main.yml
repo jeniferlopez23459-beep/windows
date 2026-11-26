@@ -29,11 +29,12 @@ jobs:
           Write-Host "RDP Password : $RandomPass"
           Write-Host "========================================"
 
-      - name: Download cloudflared & start RDP tunnel
+      - name: Install cloudflared & start RDP tunnel
         shell: powershell
         run: |
-          Invoke-WebRequest -Uri "https://github.com" -OutFile "cloudflared.exe"
-          Start-Process -FilePath ".\cloudflared.exe" -ArgumentList "tunnel --url tcp://localhost:3389" -RedirectStandardError "tunnel.log" -NoNewWindow
+          winget install --id Cloudflare.cloudflared --accept-source-agreements --accept-package-agreements
+          $Cloudflared = "C:\Program Files (x86)\cloudflared\cloudflared.exe"
+          Start-Process -FilePath $Cloudflared -ArgumentList "tunnel --url tcp://localhost:3389" -RedirectStandardError "tunnel.log" -NoNewWindow
           Start-Sleep -Seconds 10
           $TunnelUrl = (Select-String -Path "tunnel.log" -Pattern "https://[a-zA-Z0-9-]+\.trycloudflare\.com").Matches.Value
           $TunnelHost = $TunnelUrl -replace "https://", ""
